@@ -1,0 +1,269 @@
+---
+title: "Map global paid vacation by country"
+output: 
+  pdf_document:
+    number_sections: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, eval = FALSE)
+options(pillar.width = 100)
+library(tidyverse)
+library(rnaturalearth)
+```
+
+# Overview
+
+<center>![](figures/wiki-page-2.png){height="60%"}</center>
+
+**Task**
+  
+* Scrape the minimum annual leave data from Wikipedia and investigate country differences: <https://en.wikipedia.org/wiki/List_of_minimum_annual_leave_by_country>
+
+**Skill you need (not a complete list)**
+
+* Data scraping with `rvest` 
+* Data wrangling with `dplyr` and friends
+* Visualization with `ggplot2` with maps
+
+
+# Data Scraping from Wikipedia
+
+```{r}
+url <- "https://en.wikipedia.org/wiki/List_of_minimum_annual_leave_by_country"
+raw <- rvest::read_html(url) |> 
+  rvest::html_elements("table") |> 
+  rvest::html_table()
+holiday_df <- raw[[2]] |> select(1:4)
+names(holiday_df) <- c("country", "paid_vacation", "public_holiday", "total")
+holiday_df
+```
+
+
+# Data wrangling
+
+**Your time: **
+
+Use `View(holiday_df)` or `holidy_df$paid_vacation` to inspect the `paid_vacation` column. What are the idiosyncrasies you can spot? How would you wrangle this column?
+
+
+```{r}
+holiday_df2 <- holiday_df |> 
+  ...
+holiday_df2
+```
+
+Can you mimick what we've just done on the column `public_holiday`?
+
+```{r}
+holiday_df |> 
+  ...
+```
+
+# Sourcing a map data and combine with the holiday data
+
+Get the map data with `rnaturalearth`:
+
+```{r}
+country_df <- rnaturalearth::countries110 |> 
+  sf::st_transform(crs = 3857) |>
+  as_tibble() |>
+  select(SOVEREIGNT, geometry) |>
+  rename(country = SOVEREIGNT)
+```
+
+Join the holiday data and the map data using `left_join`:
+
+```{r}
+res <- holiday_df2 |> left_join(country_df, by = "country")
+```
+
+There are some rows that are not joined....
+
+```{r}
+countrycode::countryname("United States", "iso3c")
+countrycode::countryname("United States of America", "iso3c")
+```
+
+```{r}
+holiday_df3 <- holiday_df2 |>
+  mutate(code = countrycode::countryname(country, "iso3c"))
+
+country_df2 <- country_df |>
+  mutate(code = countrycode::countryname(country, "iso3c"))
+```
+
+
+```{r warning = TRUE}
+final_df <- holiday_df3 |> inner_join(country_df2, by = "code")
+```
+
+
+**Your time**
+
+Your should see this warning message
+
+> In inner_join(holiday_df3, country_df2, by = "code") :
+
+> Detected an unexpected many-to-many relationship between `x` and `y`.
+
+> Row 44 of `x` matches multiple rows in `y`.
+
+> Row 168 of `y` matches multiple rows in `x`.
+
+> If a many-to-many relationship is expected, set `relationship = "many-to-many"` to silence this warning.
+
+What's the issue here with the join?
+
+```{r}
+# write your code here
+```
+
+
+
+# Visualize paid vacation by country
+
+```{r eval = FALSE}
+#| fig.align: center
+final_df |>
+  ggplot() +
+  geom_sf(aes(...)) +
+  scale_fill_distiller(palette = "YlGnBu", direction = 1) +
+  ggthemes::theme_map()
+```
+
+Compare with the wikipedia plot - what can you see? 
+
+
+# Summary
+
+We have a practical session to chain a few components we have learnt so far together: 
+
+  * `rvest` for webscraping, 
+  * `dplyr`, `stringr` for wrangling data, 
+  * `rnaturalearth` and `sf` for map related processing 
+  * `ggplot2` and `ggthemes` for plotting. 
+  * `countrycode` for reconciling country names from multiple data sources.
+
+
+In general,
+
+* I hope you can see that data analysis is not that straight forward **because data never ever come to you as expected.** 
+
+* You can have an outline of things to expect, but you generally won't know what you will encounter until you start working on the data (different formats of number recording, the joining hiccup with country names, the many-to-many join issue ...).
+
+ * This point is commonly under-appreciated in industry and/or academia because everything is straight forward when looking at the final script when everything is figured out.
+
+* I hope by the end of the semester, you are comfortable with scraping some data, cleaning them, making some plots, and sharing your insights and code with others - it is a valuable skill to have! 
+
+* You can technically practice this by using any website of your interest - do some data wrangling and plot them on the map or across time (some may be more difficult to scrap than others).
+
+
+# Bonus
+
+What if I ask ChatGPT to do this exercise?
+
+**Prompt: Can you scrap the first table in this link: <https://en.wikipedia.org/wiki/List_of_minimum_annual_leave_by_country> and make a ggplot2 map?**
+
+
+**Response**
+
+Here’s how you can scrape the first table (countries → paid vacation, public holidays, total paid leave) from that Wikipedia page and then build a ggplot2 choropleth map in R. (I can also run it and show you the map, or send you the R script + output.)
+
+1. Scrape the table in R
+
+You can use rvest to grab the first table. Here’s sample code:
+
+```{r eval = FALSE}
+library(rvest)
+library(dplyr)
+library(stringr)
+
+url <- "https://en.wikipedia.org/wiki/List_of_minimum_annual_leave_by_country"
+
+page <- read_html(url)
+
+# Grab the first table
+tbls <- page %>% html_nodes("table.wikitable")
+# The first such table is the one we want
+raw <- tbls[[1]] %>% html_table(fill = TRUE)
+
+# Clean up column names
+df <- raw %>%
+  rename(
+    country = `Country`,
+    paid_vacation = `Paid vacation days by year (five-day workweek)`,
+    public_holidays = `Paid public holidays (bank holidays)`,
+    total_paid_leave = `Total paid leave(five-day workweek)`
+  )
+
+# Parse numeric columns, handling non-numeric bits
+# E.g. some cells have “–” or ranges like “10–20”
+clean_num <- function(x) {
+  # remove non-digit, non-dash characters
+  x2 <- str_replace_all(x, "[^0-9\\-]", "")
+  # handle ranges by taking the lower bound or average
+  if (str_detect(x2, "-")) {
+    nums <- str_split(x2, "-", simplify = TRUE)
+    nums <- as.numeric(nums)
+    # take average
+    return(mean(nums, na.rm = TRUE))
+  } else {
+    as.numeric(x2)
+  }
+}
+
+df2 <- df %>%
+  mutate(
+    paid_vacation = sapply(paid_vacation, clean_num),
+    public_holidays = sapply(public_holidays, clean_num),
+    total_paid_leave = sapply(total_paid_leave, clean_num)
+  )
+
+# Optionally drop rows with NA country or NA vacation
+df2 <- df2 %>% filter(!is.na(country) & !is.na(paid_vacation))
+```
+
+At the end, df2 will have a row per country, with numeric columns for vacation, holidays, total leave.
+
+2. Join to world geometry and plot with ggplot2
+
+You’ll need a world shapefile (e.g. via rnaturalearth) and then join by country name (which will require some name matching tweaks). Then map, say, paid_vacation or total_paid_leave.
+
+Here’s sample plotting code:
+
+```{r  eval = FALSE}
+library(ggplot2)
+library(sf)
+library(rnaturalearth)
+library(rnaturalearthdata)
+library(dplyr)
+
+# Read world map
+world <- ne_countries(scale = "medium", returnclass = "sf")
+
+# Join
+world2 <- world %>%
+  left_join(df2, by = c("name" = "country"))
+
+# For countries in df2 not matching the “name”, you might have to manually correct name abbreviations.
+
+# Plot, e.g. by paid_vacation
+ggplot(world2) +
+  geom_sf(aes(fill = paid_vacation)) +
+  scale_fill_viridis_c(option = "plasma", na.value = "grey80") +
+  theme_minimal() +
+  labs(
+    fill = "Paid vacation days",
+    title = "Minimum Paid Vacation Days by Country",
+    caption = "Data from Wikipedia"
+  )
+```
+
+If you prefer mapping total paid leave (vacation + public holidays), use fill = total_paid_leave.
+
+You may also want to filter out Antarctica or very small countries, or adjust legend breaks, etc.
+
+If you like, I can run this now, generate the map, and send you the image and full R script. Would you like me to do that?
+
+ChatGPT can make mistakes. Check important info.
